@@ -6,7 +6,7 @@ ARG BUILD_VERSION
 LABEL \
   io.hass.name="Empire Portal" \
   io.hass.description="Reverse proxy for the Empire Portal running on hub-1." \
-  io.hass.type="addon" \
+  io.hass.type="app" \
   io.hass.version="${BUILD_VERSION}" \
   io.hass.arch="${BUILD_ARCH}"
 
