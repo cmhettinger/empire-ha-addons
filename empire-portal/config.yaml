@@ -1,0 +1,22 @@
+name: Empire Portal
+version: "0.1.0"
+slug: empire_portal
+description: Reverse proxy for the Empire Portal running on hub-1.
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8080
+ingress_entry: /
+ingress_stream: true
+panel_icon: mdi:castle
+panel_title: Empire Portal
+panel_admin: false
+ports: {}
+ports_description: {}
+options: {}
+schema: {}
+map: []
