@@ -80,7 +80,7 @@ http {
             }
             proxy_pass https://empire_ui$uri$audio_query;
         }
-        location ~ "^/(?:|assets/[A-Za-z0-9][A-Za-z0-9_.-]{0,126}\.(?:js|css|png|svg|woff2)|api/session|api/check|api/weather/briefing|api/weather/briefings/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/pdf)$" {
+        location ~ "^/(?:|assets/[A-Za-z0-9][A-Za-z0-9_.-]{0,126}\.(?:js|css|png|svg|woff2)|api/session|api/check|api/weather/(?:briefing|radar)|api/weather/briefings/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(?:pdf|maps/[a-z][a-z0-9_]{0,63}))$" {
             if ($args != "") {
                 return 400;
             }

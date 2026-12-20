@@ -24,7 +24,7 @@ Supervisor's socket peer and owner identity; it does not forward browser
 identity, HA cookies, authorization, or forwarding headers. Relative assets
 and API URLs stay under the current Ingress prefix. Read-only routes are
 explicitly allowlisted. Audio streams support a single byte range and an
-optional explicit download; PDF delivery is a read-only attachment.
+optional explicit download; PDF delivery is a read-only attachment. Radar serves only images from the published briefing.
 
 Keep both sets of options. To switch, set upstream_mode to app and restart
 only this add-on. Use Home Assistant **Open Web UI** or enable **Show in
