@@ -15,8 +15,25 @@ mkdir -p "$state" || fail 'unable to create runtime directory'
 # Validate before substitution so private settings cannot alter nginx syntax.
 OWNER_USER_ID=$(jq -er '.owner_user_id | select(type == "string" and test("\\A[0-9a-f]{32}\\z"))' "$options" 2>/dev/null) ||
     fail 'owner_user_id must be 32 lowercase hex characters'
-GATEWAY_TOKEN=$(jq -er '.gateway_token | select(type == "string" and test("\\A[0-9a-f]{64}\\z"))' "$options" 2>/dev/null) ||
-    fail 'gateway_token must be 64 lowercase hex characters'
+mode=$(jq -er '.upstream_mode // "probe" | select(. == "probe" or . == "app")' "$options" 2>/dev/null) ||
+    fail 'upstream_mode must be probe or app'
+case "$mode" in
+    probe)
+        token_field=gateway_token
+        certificate_field=upstream_cert_b64
+        tls_name=empire-ui-probe
+        template=nginx.conf.template
+        ;;
+    app)
+        token_field=app_gateway_token
+        certificate_field=app_upstream_cert_b64
+        tls_name=empire-ui
+        template=nginx.app.conf.template
+        ;;
+esac
+
+GATEWAY_TOKEN=$(jq -er --arg field "$token_field" '.[$field] | select(type == "string" and test("\\A[0-9a-f]{64}\\z"))' "$options" 2>/dev/null) ||
+    fail 'the selected upstream requires a 64-character lowercase hex gateway token'
 UPSTREAM_IP=$(jq -er '
     .upstream_ip |
     select(type == "string" and test("\\A(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){3}\\z")) |
@@ -30,26 +47,26 @@ UPSTREAM_IP=$(jq -er '
     )
 ' "$options" 2>/dev/null) || fail 'upstream_ip must be a private IPv4 address'
 
-jq -ej '.upstream_cert_b64 | select(type == "string" and length >= 64 and length <= 16384 and test("\\A[A-Za-z0-9+/]+={0,2}\\z"))' \
+jq -ej --arg field "$certificate_field" '.[$field] | select(type == "string" and length >= 64 and length <= 16384 and test("\\A[A-Za-z0-9+/]+={0,2}\\z"))' \
     "$options" > "$state/certificate.base64" 2>/dev/null ||
-    fail 'upstream_cert_b64 must be a base64 DER certificate'
+    fail 'the selected upstream requires a base64 DER certificate'
 openssl base64 -d -A -in "$state/certificate.base64" -out "$state/certificate.der" 2>/dev/null &&
     openssl x509 -inform DER -in "$state/certificate.der" -out "$state/certificate.pem" 2>/dev/null &&
     openssl x509 -in "$state/certificate.pem" -outform DER -out "$state/verified.der" 2>/dev/null &&
     cmp -s "$state/certificate.der" "$state/verified.der" &&
     openssl x509 -in "$state/certificate.pem" -noout -ext basicConstraints 2>/dev/null | grep -Eq '^[[:space:]]*CA:FALSE[[:space:]]*$' &&
-    openssl x509 -in "$state/certificate.pem" -noout -ext subjectAltName 2>/dev/null | grep -Eq '(^|[[:space:],])DNS:empire-ui-probe(,|$)' &&
-    openssl verify -CAfile "$state/certificate.pem" -check_ss_sig -verify_hostname empire-ui-probe \
+    openssl x509 -in "$state/certificate.pem" -noout -ext subjectAltName 2>/dev/null | grep -Eq "(^|[[:space:],])DNS:$tls_name(,|$)" &&
+    openssl verify -CAfile "$state/certificate.pem" -check_ss_sig -verify_hostname "$tls_name" \
         -purpose sslserver "$state/certificate.pem" >/dev/null 2>&1 ||
-    fail 'upstream certificate is not a valid self-signed Empire UI probe certificate'
+    fail 'upstream certificate is not a valid self-signed leaf for the selected upstream'
 rm -f "$state/certificate.base64" "$state/certificate.der" "$state/verified.der"
 
 export OWNER_USER_ID GATEWAY_TOKEN UPSTREAM_IP
 envsubst '$OWNER_USER_ID $GATEWAY_TOKEN $UPSTREAM_IP' \
-    < /etc/empire-ui-proxy/nginx.conf.template > "$state/nginx.conf" ||
+    < "/etc/empire-ui-proxy/$template" > "$state/nginx.conf" ||
     fail 'unable to generate proxy configuration'
 unset OWNER_USER_ID GATEWAY_TOKEN UPSTREAM_IP
 
 nginx -t -q -c "$state/nginx.conf" >/dev/null 2>&1 || fail 'nginx configuration did not validate'
-printf 'Empire UI proxy: starting private Ingress listener\n'
+printf 'Empire UI proxy: starting private Ingress listener (%s mode)\n' "$mode"
 exec nginx -c "$state/nginx.conf" -g 'daemon off;'

@@ -1,7 +1,7 @@
 name: Empire UI
-version: "0.1.1"
+version: "0.2.0"
 slug: empire_ui_proxy
-description: Private Home Assistant Ingress gateway for the Empire UI probe.
+description: Private owner-only Home Assistant Ingress gateway for Empire UI.
 arch:
   - aarch64
   - amd64
@@ -17,11 +17,17 @@ panel_admin: true
 ports: {}
 options:
   owner_user_id: ""
+  upstream_mode: probe
   upstream_ip: ""
   upstream_cert_b64: ""
   gateway_token: ""
+  app_upstream_cert_b64: ""
+  app_gateway_token: ""
 schema:
   owner_user_id: password
+  upstream_mode: list(probe|app)
   upstream_ip: str
   upstream_cert_b64: str
   gateway_token: password
+  app_upstream_cert_b64: str
+  app_gateway_token: password

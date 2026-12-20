@@ -1,0 +1,94 @@
+worker_processes 1;
+pid /run/empire-ui-proxy/nginx.pid;
+error_log /dev/stderr crit;
+
+events {
+    worker_connections 64;
+}
+
+http {
+    access_log off;
+    server_tokens off;
+
+    upstream empire_ui {
+        server $UPSTREAM_IP:8444;
+    }
+
+    # The read-only application accepts one optional audio query parameter.
+    map $args $audio_query {
+        "" "";
+        "~^download=1$" "?download=1";
+        default invalid;
+    }
+    map $http_range $single_range {
+        "" "";
+        "~^bytes=(?:[0-9]{1,19}-[0-9]{0,19}|-[0-9]{1,19})$" $http_range;
+        # Keep an invalid Range a 416 from the audio service, never a full 200.
+        default invalid;
+    }
+    map $uri $audio_range {
+        "~^/api/weather/briefings/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/audio$" $single_range;
+        default "";
+    }
+
+    server {
+        listen 8080 default_server;
+        server_name _;
+
+        # Supervisor inserts this identity after authenticating HA. A matching
+        # header does not grant access from another socket peer.
+        if ($remote_addr != 172.30.32.2) {
+            return 403;
+        }
+        if ($http_x_remote_user_id != "$OWNER_USER_ID") {
+            return 403;
+        }
+        if ($request_method !~ "^(GET|HEAD)$") {
+            return 405;
+        }
+
+        add_header Cache-Control "no-store" always;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name empire-ui;
+        proxy_ssl_protocols TLSv1.2 TLSv1.3;
+        proxy_ssl_trusted_certificate /run/empire-ui-proxy/certificate.pem;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 1;
+        proxy_connect_timeout 4s;
+        proxy_send_timeout 10s;
+        proxy_read_timeout 30s;
+        proxy_buffering off;
+        proxy_redirect off;
+
+        # Reconstruct only these headers. The HA session, forwarding headers,
+        # browser credentials and any claimed Empire identity stay out.
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Host empire-ui;
+        proxy_set_header Connection "";
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Empire-Proxy-Key "$GATEWAY_TOKEN";
+        proxy_set_header X-Empire-User-ID "$OWNER_USER_ID";
+        proxy_set_header Range $audio_range;
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Cache-Control;
+
+        location ~ "^/api/weather/briefings/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/audio$" {
+            if ($audio_query = invalid) {
+                return 400;
+            }
+            proxy_pass https://empire_ui$uri$audio_query;
+        }
+        location ~ "^/(?:|assets/[A-Za-z0-9][A-Za-z0-9_.-]{0,126}\.(?:js|css|png|svg|woff2)|api/session|api/check|api/weather/briefing|api/weather/briefings/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/pdf)$" {
+            if ($args != "") {
+                return 400;
+            }
+            proxy_pass https://empire_ui$uri;
+        }
+
+        location / {
+            return 404;
+        }
+    }
+}
