@@ -1,0 +1,27 @@
+name: Empire UI
+version: "0.1.0"
+slug: empire_ui_proxy
+description: Private Home Assistant Ingress gateway for the Empire UI probe.
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: manual
+init: false
+ingress: true
+ingress_port: 8080
+ingress_entry: /
+panel_icon: mdi:castle
+panel_title: Empire UI
+panel_admin: true
+ports: {}
+options:
+  owner_user_id: ""
+  upstream_ip: ""
+  upstream_cert_b64: ""
+  gateway_token: ""
+schema:
+  owner_user_id: password
+  upstream_ip: str
+  upstream_cert_b64: str
+  gateway_token: password

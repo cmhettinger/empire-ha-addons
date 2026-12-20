@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+umask 077
+
+fail() {
+    printf 'Empire UI proxy: %s\n' "$1" >&2
+    exit 1
+}
+
+options=/data/options.json
+state=/run/empire-ui-proxy
+test -r "$options" || fail 'private options are required'
+mkdir -p "$state" || fail 'unable to create runtime directory'
+
+# Validate before substitution so private settings cannot alter nginx syntax.
+OWNER_USER_ID=$(jq -er '.owner_user_id | select(type == "string" and test("\\A[0-9a-f]{32}\\z"))' "$options" 2>/dev/null) ||
+    fail 'owner_user_id must be 32 lowercase hex characters'
+GATEWAY_TOKEN=$(jq -er '.gateway_token | select(type == "string" and test("\\A[0-9a-f]{64}\\z"))' "$options" 2>/dev/null) ||
+    fail 'gateway_token must be 64 lowercase hex characters'
+UPSTREAM_IP=$(jq -er '
+    .upstream_ip |
+    select(type == "string" and test("\\A(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){3}\\z")) |
+    select(
+        (split(".") | map(tonumber)) as $octets |
+        ($octets | all(. <= 255)) and (
+            $octets[0] == 10 or
+            ($octets[0] == 172 and $octets[1] >= 16 and $octets[1] <= 31) or
+            ($octets[0] == 192 and $octets[1] == 168)
+        )
+    )
+' "$options" 2>/dev/null) || fail 'upstream_ip must be a private IPv4 address'
+
+jq -ej '.upstream_cert_b64 | select(type == "string" and length >= 64 and length <= 16384 and test("\\A[A-Za-z0-9+/]+={0,2}\\z"))' \
+    "$options" > "$state/certificate.base64" 2>/dev/null ||
+    fail 'upstream_cert_b64 must be a base64 DER certificate'
+openssl base64 -d -A -in "$state/certificate.base64" -out "$state/certificate.der" 2>/dev/null &&
+    openssl x509 -inform DER -in "$state/certificate.der" -out "$state/certificate.pem" 2>/dev/null &&
+    openssl x509 -in "$state/certificate.pem" -outform DER -out "$state/verified.der" 2>/dev/null &&
+    cmp -s "$state/certificate.der" "$state/verified.der" &&
+    openssl verify -CAfile "$state/certificate.pem" -check_ss_sig -verify_hostname empire-ui-probe \
+        -purpose sslserver "$state/certificate.pem" >/dev/null 2>&1 ||
+    fail 'upstream certificate is not a valid self-signed Empire UI probe certificate'
+rm -f "$state/certificate.base64" "$state/certificate.der" "$state/verified.der"
+
+export OWNER_USER_ID GATEWAY_TOKEN UPSTREAM_IP
+envsubst '$OWNER_USER_ID $GATEWAY_TOKEN $UPSTREAM_IP' \
+    < /etc/empire-ui-proxy/nginx.conf.template > "$state/nginx.conf" ||
+    fail 'unable to generate proxy configuration'
+unset OWNER_USER_ID GATEWAY_TOKEN UPSTREAM_IP
+
+nginx -t -q -c "$state/nginx.conf" >/dev/null 2>&1 || fail 'nginx configuration did not validate'
+printf 'Empire UI proxy: starting private Ingress listener\n'
+exec nginx -c "$state/nginx.conf" -g 'daemon off;'
