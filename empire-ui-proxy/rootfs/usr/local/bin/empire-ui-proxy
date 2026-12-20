@@ -37,6 +37,8 @@ openssl base64 -d -A -in "$state/certificate.base64" -out "$state/certificate.de
     openssl x509 -inform DER -in "$state/certificate.der" -out "$state/certificate.pem" 2>/dev/null &&
     openssl x509 -in "$state/certificate.pem" -outform DER -out "$state/verified.der" 2>/dev/null &&
     cmp -s "$state/certificate.der" "$state/verified.der" &&
+    openssl x509 -in "$state/certificate.pem" -noout -ext basicConstraints 2>/dev/null | grep -Eq '^[[:space:]]*CA:FALSE[[:space:]]*$' &&
+    openssl x509 -in "$state/certificate.pem" -noout -ext subjectAltName 2>/dev/null | grep -Eq '(^|[[:space:],])DNS:empire-ui-probe(,|$)' &&
     openssl verify -CAfile "$state/certificate.pem" -check_ss_sig -verify_hostname empire-ui-probe \
         -purpose sslserver "$state/certificate.pem" >/dev/null 2>&1 ||
     fail 'upstream certificate is not a valid self-signed Empire UI probe certificate'

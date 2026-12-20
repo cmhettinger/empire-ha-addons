@@ -10,7 +10,7 @@ Configure the installed app with:
 | --- | --- |
 | owner_user_id | Exact 32-character lowercase HA user ID authorized for the trial |
 | upstream_ip | Private IPv4 address of Hub-1; HTTPS port 8443 is fixed |
-| upstream_cert_b64 | One-line base64 encoding of the probe's self-signed DER certificate for empire-ui-probe |
+| upstream_cert_b64 | One-line base64 encoding of the probe's self-signed non-CA DER certificate with SAN DNS:empire-ui-probe |
 | gateway_token | Private 64-character lowercase hex token shared only with the probe |
 
 Do not commit the installed options. Start the app after onboarding both
