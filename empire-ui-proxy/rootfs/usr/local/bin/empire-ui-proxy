@@ -15,6 +15,14 @@ mkdir -p "$state" || fail 'unable to create runtime directory'
 # Validate before substitution so private settings cannot alter nginx syntax.
 OWNER_USER_ID=$(jq -er '.owner_user_id | select(type == "string" and test("\\A[0-9a-f]{32}\\z"))' "$options" 2>/dev/null) ||
     fail 'owner_user_id must be 32 lowercase hex characters'
+WEATHER_USER_IDS=$(jq -er --arg owner "$OWNER_USER_ID" '
+    (.weather_user_ids // []) |
+    select(type == "array" and length <= 32) |
+    select(all(.[]; type == "string" and test("\\A[0-9a-f]{32}\\z") and . != $owner)) |
+    select(length == (unique | length)) | join("|")
+' "$options" 2>/dev/null) || fail 'weather_user_ids must be distinct non-owner HA user IDs'
+ALLOWED_USER_IDS="$OWNER_USER_ID"
+if test -n "$WEATHER_USER_IDS"; then ALLOWED_USER_IDS="$ALLOWED_USER_IDS|$WEATHER_USER_IDS"; fi
 mode=$(jq -er '.upstream_mode // "probe" | select(. == "probe" or . == "app")' "$options" 2>/dev/null) ||
     fail 'upstream_mode must be probe or app'
 case "$mode" in
@@ -61,11 +69,11 @@ openssl base64 -d -A -in "$state/certificate.base64" -out "$state/certificate.de
     fail 'upstream certificate is not a valid self-signed leaf for the selected upstream'
 rm -f "$state/certificate.base64" "$state/certificate.der" "$state/verified.der"
 
-export OWNER_USER_ID GATEWAY_TOKEN UPSTREAM_IP
-envsubst '$OWNER_USER_ID $GATEWAY_TOKEN $UPSTREAM_IP' \
+export OWNER_USER_ID ALLOWED_USER_IDS GATEWAY_TOKEN UPSTREAM_IP
+envsubst '$OWNER_USER_ID $ALLOWED_USER_IDS $GATEWAY_TOKEN $UPSTREAM_IP' \
     < "/etc/empire-ui-proxy/$template" > "$state/nginx.conf" ||
     fail 'unable to generate proxy configuration'
-unset OWNER_USER_ID GATEWAY_TOKEN UPSTREAM_IP
+unset OWNER_USER_ID ALLOWED_USER_IDS GATEWAY_TOKEN UPSTREAM_IP
 
 nginx -t -q -c "$state/nginx.conf" >/dev/null 2>&1 || fail 'nginx configuration did not validate'
 printf 'Empire UI proxy: starting private Ingress listener (%s mode)\n' "$mode"

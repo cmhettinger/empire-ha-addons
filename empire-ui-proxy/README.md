@@ -1,9 +1,11 @@
 # Empire UI proxy
 
-This add-on provides the admin-only **Empire UI** sidebar entry through Home
+This add-on provides the **Empire UI** sidebar entry through Home
 Assistant Ingress. It has no host port, UI runtime, or database connection.
 Only the Supervisor can reach the configured upstream, and the signed-in
-Home Assistant user must match the exact configured owner.
+Home Assistant user must match the configured owner or an explicitly
+allowed Weather-only ID. Non-admin users can see the sidebar, but unknown
+IDs receive 403. FastAPI enforces workspace permissions independently.
 
 Configure these options in Home Assistant. Do not commit installed options or
 include credential values in logs or support output.
@@ -11,6 +13,7 @@ include credential values in logs or support output.
 | Option | Value |
 | --- | --- |
 | owner_user_id | Exact 32-character lowercase Home Assistant user ID allowed to use the panel |
+| weather_user_ids | List of exact non-owner HA IDs approved for Weather only; defaults to empty. Match the private Hub-1 Weather user mapping. |
 | upstream_ip | Private IPv4 address of Hub-1 |
 | upstream_mode | probe (default), or app after the real Empire UI passes staging checks |
 | upstream_cert_b64 | Probe: single-line base64 DER of the self-signed non-CA certificate for DNS:empire-ui-probe, fixed HTTPS port 8443 |
@@ -20,18 +23,18 @@ include credential values in logs or support output.
 
 The probe continues to receive only its own dedicated gateway credential.
 App mode reconstructs the Empire identity and app key after checking the
-Supervisor's socket peer and owner identity; it does not forward browser
+Supervisor's socket peer and actual allowed identity; it does not forward browser
 identity, HA cookies, authorization, or forwarding headers. Relative assets
 and API URLs stay under the current Ingress prefix. Read-only routes are
 explicitly allowlisted. Audio streams support a single byte range and an
 optional explicit download; PDF delivery is a read-only attachment. Radar serves only images from the published briefing.
 
-Keep both sets of options. To switch, set upstream_mode to app and restart
-only this add-on. Use Home Assistant **Open Web UI** or enable **Show in
+Use app mode; the temporary probe has been retired. Keep installed private
+settings intact when updating the add-on. Use Home Assistant **Open Web UI** or enable **Show in
 sidebar**, then verify session, navigation, and Weather PDF/audio (when
 published). Use the normal remote HA URL for the end-to-end check. To roll
-back, set upstream_mode to probe and restart only this add-on; the previous
-port, credentials, and route contract are restored without reinstalling it.
+back, restore the prior verified app and matching gateway revision/settings.
+Remove a user from both private allowlists to revoke access.
 Stop this add-on to disable this remote route immediately.
 
 The app icon and logo use canonical Empire art from Empire Lab. Home

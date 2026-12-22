@@ -40,7 +40,7 @@ http {
         if ($remote_addr != 172.30.32.2) {
             return 403;
         }
-        if ($http_x_remote_user_id != "$OWNER_USER_ID") {
+        if ($http_x_remote_user_id !~ "^(?:$ALLOWED_USER_IDS)$") {
             return 403;
         }
         if ($request_method !~ "^(GET|HEAD)$") {
@@ -69,7 +69,7 @@ http {
         proxy_set_header Connection "";
         proxy_set_header Content-Length "";
         proxy_set_header X-Empire-Proxy-Key "$GATEWAY_TOKEN";
-        proxy_set_header X-Empire-User-ID "$OWNER_USER_ID";
+        proxy_set_header X-Empire-User-ID $http_x_remote_user_id;
         proxy_set_header Range $audio_range;
         proxy_hide_header Set-Cookie;
         proxy_hide_header Cache-Control;
