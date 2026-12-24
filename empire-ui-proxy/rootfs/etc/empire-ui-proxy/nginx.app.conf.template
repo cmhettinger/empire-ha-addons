@@ -14,7 +14,17 @@ http {
         server $UPSTREAM_IP:8444;
     }
 
-    # The read-only application accepts one optional audio query parameter.
+    # Permit only the fixed human Projects routes; never the private agent API.
+    map $uri $projects_route {
+        default 0;
+        "~^/api/projects(?:/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" 1;
+    }
+    map "$projects_route:$request_method" $allowed_method {
+        default 0;
+        "~^[01]:(GET|HEAD)$" 1;
+        "~^1:(POST|PATCH|PUT|DELETE)$" 1;
+    }
+    # Weather audio accepts one optional query parameter.
     map $args $audio_query {
         "" "";
         "~^download=1$" "?download=1";
@@ -43,7 +53,7 @@ http {
         if ($http_x_remote_user_id !~ "^(?:$ALLOWED_USER_IDS)$") {
             return 403;
         }
-        if ($request_method !~ "^(GET|HEAD)$") {
+        if ($allowed_method = 0) {
             return 405;
         }
 
@@ -74,6 +84,21 @@ http {
         proxy_hide_header Set-Cookie;
         proxy_hide_header Cache-Control;
 
+        location ~ "^/api/projects(?:/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" {
+            if ($http_x_remote_user_id != "$OWNER_USER_ID") { return 403; }
+            if ($args != "") { return 400; }
+            client_max_body_size 1m;
+            proxy_pass_request_headers off;
+            proxy_pass_request_body on;
+            proxy_set_header Host empire-ui;
+            proxy_set_header Connection "";
+            proxy_set_header X-Empire-Proxy-Key "$GATEWAY_TOKEN";
+            proxy_set_header X-Empire-User-ID $http_x_remote_user_id;
+            proxy_set_header Content-Type $http_content_type;
+            proxy_set_header X-Empire-Projects-Write $http_x_empire_projects_write;
+            proxy_set_header Sec-Fetch-Site $http_sec_fetch_site;
+            proxy_pass https://empire_ui$uri;
+        }
         location ~ "^/api/weather/briefings/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/audio$" {
             if ($audio_query = invalid) {
                 return 400;

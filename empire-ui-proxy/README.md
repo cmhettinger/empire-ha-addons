@@ -39,3 +39,11 @@ Stop this add-on to disable this remote route immediately.
 
 The app icon and logo use canonical Empire art from Empire Lab. Home
 Assistant's sidebar supports Material Design Icons, so it uses mdi:castle.
+
+## Projects
+Version 0.4 permits only the fixed human Projects API paths, solely for the
+verified HA owner. JSON bodies and the distinct same-origin write header
+are forwarded only for those paths. Weather-only users, untrusted peers,
+and private agent routes remain denied. No new ports, secrets, or HA
+permissions are required. The isolated Projects proxy regression uses the
+actual Hub edge and scoped PostgreSQL writer.
