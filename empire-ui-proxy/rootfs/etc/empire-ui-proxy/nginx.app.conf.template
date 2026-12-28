@@ -17,11 +17,12 @@ http {
     # Permit only the fixed human Projects routes; never the private agent API.
     map $uri $projects_route {
         default 0;
+        /api/projects/reports/ideas 2;
         "~^/api/projects(?:/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" 1;
     }
     map "$projects_route:$request_method" $allowed_method {
         default 0;
-        "~^[01]:(GET|HEAD)$" 1;
+        "~^[012]:(GET|HEAD)$" 1;
         "~^1:(POST|PATCH|PUT|DELETE)$" 1;
     }
     # Weather audio accepts one optional query parameter.
@@ -84,7 +85,7 @@ http {
         proxy_hide_header Set-Cookie;
         proxy_hide_header Cache-Control;
 
-        location ~ "^/api/projects(?:/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" {
+        location ~ "^/api/projects(?:/reports/ideas|/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" {
             if ($http_x_remote_user_id != "$OWNER_USER_ID") { return 403; }
             if ($args != "") { return 400; }
             client_max_body_size 1m;

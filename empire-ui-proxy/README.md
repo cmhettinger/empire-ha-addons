@@ -47,3 +47,7 @@ are forwarded only for those paths. Weather-only users, untrusted peers,
 and private agent routes remain denied. No new ports, secrets, or HA
 permissions are required. The isolated Projects proxy regression uses the
 actual Hub edge and scoped PostgreSQL writer.
+
+Version 0.4.1 adds the exact read-only Ideas report route for EMPIRE-38.
+The report remains owner-only; no report writes or private agent routes are
+forwarded. Existing Projects and Weather access stays unchanged.
