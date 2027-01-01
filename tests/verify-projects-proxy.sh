@@ -5,6 +5,8 @@ set -eu
 umask 077
 lab=$(cd "${1:-../empire-lab}" && pwd)
 hub=$(cd "${2:-../empire-hub-1}" && pwd)
+APP_IMAGE=${APP_IMAGE:-empire-lab/empire-ui:projects-local}
+PROXY_IMAGE=${PROXY_IMAGE:-empire-ui-proxy:projects-test}
 scratch=$(mktemp -d)
 network="empire-projects-test-$$"
 proxy="$network-proxy"
@@ -25,6 +27,7 @@ token=$(openssl rand -hex 32)
 mkdir "$scratch/sql"
 cp "$lab"/db/flyway/sql/V2026.12.24.01[45][0-9]__projects_*.sql "$scratch/sql/"
 cp "$lab"/db/flyway/sql/V2026.12.26.0154__projects_completion_policy.sql "$scratch/sql/"
+cp "$lab"/db/flyway/sql/V2027.01.01.0156__projects_pinned_tasks.sql "$scratch/sql/"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=empire-ui \
     -addext subjectAltName=DNS:empire-ui -addext basicConstraints=critical,CA:FALSE \
     -keyout "$scratch/tls.key" -out "$scratch/tls.crt" >/dev/null 2>&1
@@ -58,7 +61,7 @@ docker run -d --name "$app" --network "$network" --network-alias app --ip 172.30
   -e EMPIRE_UI_PROJECTS_DSN=postgresql://empire_ui_projects:fixture-writer-password@projectsdb:5432/empirelab \
   -e EMPIRE_UI_PROJECTS_AGENT_TOKEN="$token" \
   -e EMPIRE_UI_LAN_ORIGIN=https://hub-1.local:8445 -e EMPIRE_UI_LAN_HA_ORIGIN=https://ha.example.invalid \
-  empire-lab/empire-ui:projects-local >/dev/null
+  "$APP_IMAGE" >/dev/null
 docker run -d --name "$edge" --network "$network" --ip 172.30.32.4 \
     -v "$hub/services/empire-ui-edge/nginx.conf:/etc/nginx/empire-ui.conf:ro" \
     -v "$hub/services/empire-ui-edge/lan.conf:/etc/nginx/empire-ui-lan/lan.conf:ro" \
@@ -68,10 +71,10 @@ docker run -d --name "$edge" --network "$network" --ip 172.30.32.4 \
     -c /etc/nginx/empire-ui.conf -g 'daemon off;' >/dev/null
 docker run -d --name "$proxy" --network "$network" --ip 172.30.32.3 \
     -v "$scratch/options.json:/data/options.json:ro" --entrypoint /usr/local/bin/empire-ui-proxy \
-    empire-ui-proxy:projects-test >/dev/null
+    "$PROXY_IMAGE" >/dev/null
 request() {
     ip="$1"; path="$2"; shift 2
-    docker run --rm --network "$network" --ip "$ip" --entrypoint curl empire-ui-proxy:projects-test \
+    docker run --rm --network "$network" --ip "$ip" --entrypoint curl "$PROXY_IMAGE" \
       -sS --max-time 8 -w '\n%{http_code}' "http://172.30.32.3:8080$path" "$@"
 }
 for n in $(seq 1 10); do
@@ -114,7 +117,7 @@ request 172.30.32.2 "/api/projects/$pid/items/$iid" -X PATCH -H "X-Remote-User-I
 lan_request() {
     path="$1"; shift
     docker run --rm --network "$network" --entrypoint curl \
-      -v "$scratch/lan.crt:/tmp/lan.crt:ro" empire-ui-proxy:projects-test \
+      -v "$scratch/lan.crt:/tmp/lan.crt:ro" "$PROXY_IMAGE" \
       -sS --max-time 8 --cacert /tmp/lan.crt --resolve hub-1.local:8445:172.30.32.4 \
       -o /dev/null -w '%{http_code}' "https://hub-1.local:8445$path" "$@"
 }
@@ -132,6 +135,36 @@ request 172.30.32.2 "/api/projects/$pid2/items" -H "X-Remote-User-ID: $owner" -H
 result=$(request 172.30.32.2 /api/projects/reports/ideas -H "X-Remote-User-ID: $owner")
 printf '%s' "$result" | grep -q '200$'
 printf '%s' "$result" | head -n 1 | python3 -c 'import json,sys; rows=json.load(sys.stdin); assert [x["item_key"] for x in rows]==["QA-2","QA2-1"]; assert rows[1]["labels"][0]["color"]=="dark_blue"'
+# Pinned: owner-only read, explicit PUT writes, cross-project list, terminal
+# cleanup, independent default view, and no private agent routes at either edge.
+request 172.30.32.2 /api/projects/pinned -H "X-Remote-User-ID: $owner" | grep -q '200$'
+request 172.30.32.2 /api/projects/pinned -H "X-Remote-User-ID: $family" | grep -q '403$'
+request 172.30.32.2 /api/projects/pinned -H "X-Remote-User-ID: $owner" -X POST | grep -q '405$'
+request 172.30.32.2 /api/projects/agent/pinned -H "X-Remote-User-ID: $owner" -H "Authorization: Bearer $token" | grep -q '404$'
+pinpath="/api/projects/$pid/items/$iid/pin"
+request 172.30.32.2 "$pinpath" -H "X-Remote-User-ID: $owner" | grep -q '405$'
+request 172.30.32.2 "$pinpath" -X PUT -H "X-Remote-User-ID: $owner" -H 'Content-Type: application/json' -d '{"pinned":true}' | grep -q '403$'
+request 172.30.32.2 "$pinpath" -X PUT -H "X-Remote-User-ID: $family" -H 'Content-Type: application/json' -H 'X-Empire-Projects-Write: 1' -d '{"pinned":true}' | grep -q '403$'
+request 172.30.32.2 "$pinpath" -X PUT -H "X-Remote-User-ID: $owner" -H 'Content-Type: application/json' -H 'X-Empire-Projects-Write: 1' -d '{"pinned":true}' | grep -q '200$'
+result=$(request 172.30.32.2 "/api/projects/$pid2/items" -H "X-Remote-User-ID: $owner" -H 'Content-Type: application/json' -H 'X-Empire-Projects-Write: 1' -d '{"kind":"task","title":"Another project task"}')
+printf '%s' "$result" | grep -q '201$'
+iid2=$(printf '%s' "$result" | head -n 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["item_id"])')
+request 172.30.32.2 "/api/projects/$pid2/items/$iid2/pin" -X PUT -H "X-Remote-User-ID: $owner" -H 'Content-Type: application/json' -H 'X-Empire-Projects-Write: 1' -d '{"pinned":true}' | grep -q '200$'
+result=$(request 172.30.32.2 /api/projects/pinned -H "X-Remote-User-ID: $owner")
+printf '%s' "$result" | grep -q '200$'
+printf '%s' "$result" | head -n 1 | python3 -c 'import json,sys; assert [r["item_key"] for r in json.load(sys.stdin)]==["QA-1","QA2-2"]'
+request 172.30.32.2 "/api/projects/$pid2/items/$iid2" -X PATCH -H "X-Remote-User-ID: $owner" -H 'Content-Type: application/json' -H 'X-Empire-Projects-Write: 1' -d '{"revision":1,"changes":{"status":"cancelled"}}' | grep -q '200$'
+result=$(request 172.30.32.2 /api/projects/pinned -H "X-Remote-User-ID: $owner")
+printf '%s' "$result" | head -n 1 | python3 -c 'import json,sys; assert [r["item_key"] for r in json.load(sys.stdin)]==["QA-1"]'
+request 172.30.32.2 /api/projects/preferences/pinned-default -X PUT -H "X-Remote-User-ID: $owner" -H 'Content-Type: application/json' -H 'X-Empire-Projects-Write: 1' -d '{"enabled":true}' | grep -q '200$'
+result=$(request 172.30.32.2 /api/projects -H "X-Remote-User-ID: $owner")
+printf '%s' "$result" | head -n 1 | python3 -c 'import json,sys; assert all(r["pinned_default"] for r in json.load(sys.stdin))'
+test "$(lan_request /api/projects/pinned)" = 401
+test "$(lan_request /api/projects/pinned -X POST)" = 404
+test "$(lan_request "$pinpath" -X PUT -H 'Content-Type: application/json' -d '{"pinned":false}')" = 403
+test "$(lan_request "$pinpath" -X PUT -H 'Content-Type: application/json' -H 'Origin: https://hub-1.local:8445' -H 'X-Empire-Projects-Write: 1' -d '{"pinned":false}')" = 401
+test "$(lan_request /api/projects/preferences/pinned-default -X PUT -H 'Content-Type: application/json' -H 'Origin: https://hub-1.local:8445' -H 'X-Empire-Projects-Write: 1' -d '{"enabled":false}')" = 401
+test "$(lan_request /api/projects/agent/pinned)" = 404
 # The agent token is only usable from the private application network.
-docker run --rm --network "$network" --entrypoint curl empire-ui-proxy:projects-test -sS -H "Authorization: Bearer $token" "http://app:8000/api/projects/agent/queue/$pid" | python3 -c 'import json,sys; assert len(json.load(sys.stdin))==1'
-echo "PASS: real proxy and edge, owner writes, family/unknown/direct and CSRF denials, private agent queue, Flyway, scoped role, backup restore"
+docker run --rm --network "$network" --entrypoint curl "$PROXY_IMAGE" -sS -H "Authorization: Bearer $token" "http://app:8000/api/projects/agent/queue/$pid" | python3 -c 'import json,sys; assert len(json.load(sys.stdin))==1'
+echo "PASS: real proxy and edge, owner writes, family/unknown/direct and CSRF denials, private agent queue, Flyway, scoped role, backup restore, cross-project Pinned"

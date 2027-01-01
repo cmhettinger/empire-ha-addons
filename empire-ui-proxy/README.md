@@ -51,3 +51,7 @@ actual Hub edge and scoped PostgreSQL writer.
 Version 0.4.1 adds the exact read-only Ideas report route for EMPIRE-38.
 The report remains owner-only; no report writes or private agent routes are
 forwarded. Existing Projects and Weather access stays unchanged.
+
+Version 0.4.2 adds Pinned task listing and the two exact owner-only PUT
+routes for pin state and default landing preference (EMPIRE-54). The
+private agent API remains inaccessible through Ingress.
