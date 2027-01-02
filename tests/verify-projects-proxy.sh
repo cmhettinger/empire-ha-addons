@@ -28,6 +28,7 @@ mkdir "$scratch/sql"
 cp "$lab"/db/flyway/sql/V2026.12.24.01[45][0-9]__projects_*.sql "$scratch/sql/"
 cp "$lab"/db/flyway/sql/V2026.12.26.0154__projects_completion_policy.sql "$scratch/sql/"
 cp "$lab"/db/flyway/sql/V2027.01.01.0156__projects_pinned_tasks.sql "$scratch/sql/"
+cp "$lab"/db/flyway/sql/V2027.01.02.0157__projects_personal_chores.sql "$scratch/sql/"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=empire-ui \
     -addext subjectAltName=DNS:empire-ui -addext basicConstraints=critical,CA:FALSE \
     -keyout "$scratch/tls.key" -out "$scratch/tls.crt" >/dev/null 2>&1
@@ -165,6 +166,33 @@ test "$(lan_request "$pinpath" -X PUT -H 'Content-Type: application/json' -d '{"
 test "$(lan_request "$pinpath" -X PUT -H 'Content-Type: application/json' -H 'Origin: https://hub-1.local:8445' -H 'X-Empire-Projects-Write: 1' -d '{"pinned":false}')" = 401
 test "$(lan_request /api/projects/preferences/pinned-default -X PUT -H 'Content-Type: application/json' -H 'Origin: https://hub-1.local:8445' -H 'X-Empire-Projects-Write: 1' -d '{"enabled":false}')" = 401
 test "$(lan_request /api/projects/agent/pinned)" = 404
+# Personal Chores: only owner human routes, exact verbs, isolated persistence.
+ca=10000000-0000-4000-8000-000000000001
+cb=10000000-0000-4000-8000-000000000002
+request 172.30.32.2 /api/projects/chores -H "X-Remote-User-ID: $owner" | grep -q '200$'
+request 172.30.32.2 /api/projects/chores -H "X-Remote-User-ID: $family" | grep -q '403$'
+request 172.30.32.2 /api/projects/chores -H "X-Remote-User-ID: $owner" -X DELETE | grep -q '405$'
+request 172.30.32.2 /api/projects/chores/other -H "X-Remote-User-ID: $owner" | grep -q '404$'
+request 172.30.32.2 /api/projects/agent/chores -H "X-Remote-User-ID: $owner" -H "Authorization: Bearer $token" | grep -q '404$'
+request 172.30.32.2 /api/projects/chores -H "X-Remote-User-ID: $owner" -H 'Content-Type: application/json' -d "{\"chore_id\":\"$ca\",\"text\":\"Laundry\"}" | grep -q '403$'
+chore_write() {
+    path="$1"; method="$2"; shift 2
+    request 172.30.32.2 "$path" -X "$method" -H "X-Remote-User-ID: $owner" -H 'Content-Type: application/json' -H 'X-Empire-Projects-Write: 1' "$@"
+}
+chore_write /api/projects/chores POST -d "{\"chore_id\":\"$ca\",\"text\":\"Laundry\"}" | grep -q '201$'
+chore_write /api/projects/chores POST -d "{\"chore_id\":\"$cb\",\"text\":\"Groceries\"}" | grep -q '201$'
+chore_write /api/projects/chores/order PUT -d "{\"ids\":[\"$cb\",\"$ca\"],\"expected\":[\"$ca\",\"$cb\"]}" | grep -q '200$'
+chore_write "/api/projects/chores/$ca" PATCH -d '{"text":"Fold laundry","expected_text":"Laundry"}' | grep -q '200$'
+result=$(request 172.30.32.2 /api/projects/chores -H "X-Remote-User-ID: $owner")
+printf '%s' "$result" | head -n 1 | python3 -c 'import json,sys; assert [r["text"] for r in json.load(sys.stdin)]==["Groceries","Fold laundry"]'
+chore_write "/api/projects/chores/$cb" DELETE | grep -q '200$'
+chore_write "/api/projects/chores/$ca" DELETE | grep -q '200$'
+test "$(docker exec "$db" psql -U qa -d empirelab -Atc 'select count(*) from projects.chore')" = 0
+test "$(lan_request /api/projects/chores)" = 401
+test "$(lan_request /api/projects/chores -X DELETE)" = 404
+test "$(lan_request "/api/projects/chores/$ca" -X DELETE -H 'Origin: https://hub-1.local:8445' -H 'X-Empire-Projects-Write: 1')" = 401
+test "$(lan_request /api/projects/agent/chores)" = 404
+
 # The agent token is only usable from the private application network.
 docker run --rm --network "$network" --entrypoint curl "$PROXY_IMAGE" -sS -H "Authorization: Bearer $token" "http://app:8000/api/projects/agent/queue/$pid" | python3 -c 'import json,sys; assert len(json.load(sys.stdin))==1'
-echo "PASS: real proxy and edge, owner writes, family/unknown/direct and CSRF denials, private agent queue, Flyway, scoped role, backup restore, cross-project Pinned"
+echo "PASS: real proxy and edge, owner writes, family/unknown/direct and CSRF denials, private agent queue, Flyway, scoped role, backup restore, cross-project Pinned, personal Chores"

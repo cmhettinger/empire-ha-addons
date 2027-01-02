@@ -1,5 +1,5 @@
 name: Empire UI
-version: "0.4.2"
+version: "0.4.3"
 slug: empire_ui_proxy
 description: Private explicitly authorized Home Assistant Ingress gateway for Empire UI.
 arch:

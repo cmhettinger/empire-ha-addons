@@ -19,6 +19,9 @@ http {
         default 0;
         /api/projects/reports/ideas 2;
         /api/projects/pinned 2;
+        /api/projects/chores 4;
+        /api/projects/chores/order 5;
+        "~^/api/projects/chores/[0-9a-fA-F-]{36}$" 6;
         /api/projects/preferences/pinned-default 3;
         "~^/api/projects/[0-9a-fA-F-]{36}/items/[0-9a-fA-F-]{36}/pin$" 3;
         "~^/api/projects(?:/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" 1;
@@ -28,6 +31,9 @@ http {
         "~^[012]:(GET|HEAD)$" 1;
         "~^1:(POST|PATCH|PUT|DELETE)$" 1;
         "3:PUT" 1;
+        "~^4:(GET|HEAD|POST)$" 1;
+        "5:PUT" 1;
+        "~^6:(PATCH|DELETE)$" 1;
     }
     # Weather audio accepts one optional query parameter.
     map $args $audio_query {
@@ -89,7 +95,7 @@ http {
         proxy_hide_header Set-Cookie;
         proxy_hide_header Cache-Control;
 
-        location ~ "^/api/projects(?:/reports/ideas|/pinned|/preferences/pinned-default|/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:pin|promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" {
+        location ~ "^/api/projects(?:/reports/ideas|/pinned|/chores(?:/order|/[0-9a-fA-F-]{36})?|/preferences/pinned-default|/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:pin|promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" {
             if ($http_x_remote_user_id != "$OWNER_USER_ID") { return 403; }
             if ($args != "") { return 400; }
             client_max_body_size 1m;
