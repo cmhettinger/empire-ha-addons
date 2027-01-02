@@ -55,3 +55,9 @@ forwarded. Existing Projects and Weather access stays unchanged.
 Version 0.4.2 adds Pinned task listing and the two exact owner-only PUT
 routes for pin state and default landing preference (EMPIRE-54). The
 private agent API remains inaccessible through Ingress.
+
+Version 0.4.3 adds the owner-only disposable personal Chores routes.
+Version 0.4.4 adds the exact personal Chores label list/create and label
+edit/delete routes. Existing Chores text edits can optionally include
+the label assignment; all writes retain the trusted write header.
+No private agent routes or broader project access are introduced.

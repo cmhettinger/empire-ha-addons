@@ -29,6 +29,7 @@ cp "$lab"/db/flyway/sql/V2026.12.24.01[45][0-9]__projects_*.sql "$scratch/sql/"
 cp "$lab"/db/flyway/sql/V2026.12.26.0154__projects_completion_policy.sql "$scratch/sql/"
 cp "$lab"/db/flyway/sql/V2027.01.01.0156__projects_pinned_tasks.sql "$scratch/sql/"
 cp "$lab"/db/flyway/sql/V2027.01.02.0157__projects_personal_chores.sql "$scratch/sql/"
+cp "$lab"/db/flyway/sql/V2027.01.02.0158__projects_chore_labels.sql "$scratch/sql/"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=empire-ui \
     -addext subjectAltName=DNS:empire-ui -addext basicConstraints=critical,CA:FALSE \
     -keyout "$scratch/tls.key" -out "$scratch/tls.crt" >/dev/null 2>&1
@@ -185,6 +186,15 @@ chore_write /api/projects/chores/order PUT -d "{\"ids\":[\"$cb\",\"$ca\"],\"expe
 chore_write "/api/projects/chores/$ca" PATCH -d '{"text":"Fold laundry","expected_text":"Laundry"}' | grep -q '200$'
 result=$(request 172.30.32.2 /api/projects/chores -H "X-Remote-User-ID: $owner")
 printf '%s' "$result" | head -n 1 | python3 -c 'import json,sys; assert [r["text"] for r in json.load(sys.stdin)]==["Groceries","Fold laundry"]'
+cl=11111111-2222-4333-8444-555555555555
+request 172.30.32.2 /api/projects/chores/labels -H "X-Remote-User-ID: $owner" | grep -q '200$'
+request 172.30.32.2 /api/projects/chores/labels -H "X-Remote-User-ID: $family" | grep -q '403$'
+chore_write /api/projects/chores/labels POST -d "{\"label_id\":\"$cl\",\"name\":\"Errands\",\"color\":\"blue\"}" | grep -q '201$'
+chore_write "/api/projects/chores/$ca" PATCH -d "{\"text\":\"Fold laundry\",\"expected_text\":\"Fold laundry\",\"label_id\":\"$cl\",\"expected_label_id\":null}" | grep -q "$cl"
+chore_write "/api/projects/chores/labels/$cl" PATCH -d '{"name":"Housework","color":"purple","revision":1}' | grep -q '200$'
+chore_write "/api/projects/chores/labels/$cl" DELETE | grep -q '200$'
+request 172.30.32.2 /api/projects/chores -H "X-Remote-User-ID: $owner" | grep -q 'Fold laundry'
+test "$(lan_request /api/projects/chores/labels)" = 401
 chore_write "/api/projects/chores/$cb" DELETE | grep -q '200$'
 chore_write "/api/projects/chores/$ca" DELETE | grep -q '200$'
 test "$(docker exec "$db" psql -U qa -d empirelab -Atc 'select count(*) from projects.chore')" = 0

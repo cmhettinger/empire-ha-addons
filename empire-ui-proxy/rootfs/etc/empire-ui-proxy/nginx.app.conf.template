@@ -20,6 +20,8 @@ http {
         /api/projects/reports/ideas 2;
         /api/projects/pinned 2;
         /api/projects/chores 4;
+        /api/projects/chores/labels 4;
+        "~^/api/projects/chores/labels/[0-9a-fA-F-]{36}$" 6;
         /api/projects/chores/order 5;
         "~^/api/projects/chores/[0-9a-fA-F-]{36}$" 6;
         /api/projects/preferences/pinned-default 3;
@@ -95,7 +97,7 @@ http {
         proxy_hide_header Set-Cookie;
         proxy_hide_header Cache-Control;
 
-        location ~ "^/api/projects(?:/reports/ideas|/pinned|/chores(?:/order|/[0-9a-fA-F-]{36})?|/preferences/pinned-default|/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:pin|promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" {
+        location ~ "^/api/projects(?:/reports/ideas|/pinned|/chores(?:/order|/labels(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36})?|/preferences/pinned-default|/machines(?:/[0-9a-fA-F-]{36})?|/[0-9a-fA-F-]{36}(?:/items(?:/[0-9a-fA-F-]{36}(?:/(?:pin|promote|notes|labels|references|dependencies(?:/[0-9a-fA-F-]{36})?))?)?|/labels(?:/[0-9a-fA-F-]{36})?|/reconcile|/agents/alice)?)?$" {
             if ($http_x_remote_user_id != "$OWNER_USER_ID") { return 403; }
             if ($args != "") { return 400; }
             client_max_body_size 1m;
